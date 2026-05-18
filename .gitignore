@@ -34,6 +34,8 @@ extension/lib/xterm-addon-fit.js
 .env.*
 !.env.example
 supabase/.temp/
+graphify-out/
+.DS_Store
 
 # Throughput analysis — local-only, regenerate via scripts/garry-output-comparison.ts
 docs/throughput-*.json
