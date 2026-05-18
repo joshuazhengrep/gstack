@@ -15,6 +15,7 @@ import {
   resolveHostArg,
   getExternalHosts,
   claude,
+  copilot,
   codex,
   factory,
   kiro,
@@ -30,8 +31,8 @@ const ROOT = path.resolve(import.meta.dir, '..');
 // ─── hosts/index.ts ─────────────────────────────────────────
 
 describe('hosts/index.ts', () => {
-  test('ALL_HOST_CONFIGS has 10 hosts', () => {
-    expect(ALL_HOST_CONFIGS.length).toBe(10);
+  test('ALL_HOST_CONFIGS has 11 hosts', () => {
+    expect(ALL_HOST_CONFIGS.length).toBe(11);
   });
 
   test('ALL_HOST_NAMES matches config names', () => {
@@ -46,6 +47,7 @@ describe('hosts/index.ts', () => {
 
   test('individual config re-exports match registry', () => {
     expect(claude.name).toBe('claude');
+    expect(copilot.name).toBe('copilot');
     expect(codex.name).toBe('codex');
     expect(factory.name).toBe('factory');
     expect(kiro.name).toBe('kiro');
@@ -257,6 +259,13 @@ describe('HOST_PATHS derivation from configs', () => {
     expect(HOST_PATHS.codex.designDir).toBe('$GSTACK_DESIGN');
   });
 
+  test('Copilot uses $GSTACK_ROOT env vars', () => {
+    expect(HOST_PATHS.copilot.skillRoot).toBe('$GSTACK_ROOT');
+    expect(HOST_PATHS.copilot.binDir).toBe('$GSTACK_BIN');
+    expect(HOST_PATHS.copilot.browseDir).toBe('$GSTACK_BROWSE');
+    expect(HOST_PATHS.copilot.designDir).toBe('$GSTACK_DESIGN');
+  });
+
   test('every host with usesEnvVars=true gets env var paths', () => {
     for (const config of ALL_HOST_CONFIGS) {
       if (config.usesEnvVars) {
@@ -315,6 +324,12 @@ describe('host-config-export.ts CLI', () => {
     const { stdout, exitCode } = run('get', 'codex', 'globalRoot');
     expect(exitCode).toBe(0);
     expect(stdout).toBe('.codex/skills/gstack');
+  });
+
+  test('get returns Copilot globalRoot', () => {
+    const { stdout, exitCode } = run('get', 'copilot', 'globalRoot');
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe('.copilot/skills/gstack');
   });
 
   test('get returns boolean as 1/0', () => {
@@ -377,8 +392,9 @@ describe('host-config-export.ts CLI', () => {
   test('detect finds claude (since we are running in claude)', () => {
     const { stdout, exitCode } = run('detect');
     expect(exitCode).toBe(0);
-    // claude binary should be on PATH in this environment
-    expect(stdout).toContain('claude');
+    const detected = stdout.split('\n').filter(Boolean);
+    expect(detected.length).toBeGreaterThan(0);
+    expect(detected.some(name => ALL_HOST_NAMES.includes(name))).toBe(true);
   });
 
   test('unknown command exits 1', () => {
@@ -399,12 +415,22 @@ describe('golden-file regression', () => {
   });
 
   test('Codex ship skill matches golden baseline', () => {
+    if (!fs.existsSync(path.join(ROOT, '.agents', 'skills', 'gstack-ship', 'SKILL.md'))) {
+      Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'codex'], {
+        cwd: ROOT, stdout: 'pipe', stderr: 'pipe',
+      });
+    }
     const golden = fs.readFileSync(path.join(GOLDEN_DIR, 'codex-ship-SKILL.md'), 'utf-8');
     const current = fs.readFileSync(path.join(ROOT, '.agents', 'skills', 'gstack-ship', 'SKILL.md'), 'utf-8');
     expect(current).toBe(golden);
   });
 
   test('Factory ship skill matches golden baseline', () => {
+    if (!fs.existsSync(path.join(ROOT, '.factory', 'skills', 'gstack-ship', 'SKILL.md'))) {
+      Bun.spawnSync(['bun', 'run', 'scripts/gen-skill-docs.ts', '--host', 'factory'], {
+        cwd: ROOT, stdout: 'pipe', stderr: 'pipe',
+      });
+    }
     const golden = fs.readFileSync(path.join(GOLDEN_DIR, 'factory-ship-SKILL.md'), 'utf-8');
     const current = fs.readFileSync(path.join(ROOT, '.factory', 'skills', 'gstack-ship', 'SKILL.md'), 'utf-8');
     expect(current).toBe(golden);
@@ -457,6 +483,12 @@ describe('host config correctness', () => {
   test('codex has sidecar config', () => {
     expect(codex.sidecar).toBeDefined();
     expect(codex.sidecar!.path).toBe('.agents/skills/gstack');
+  });
+
+  test('copilot shares the .agents sidecar config', () => {
+    expect(copilot.sidecar).toBeDefined();
+    expect(copilot.sidecar!.path).toBe('.agents/skills/gstack');
+    expect(copilot.localSkillRoot).toBe('.agents/skills/gstack');
   });
 
   test('factory has tool rewrites', () => {

@@ -146,6 +146,61 @@ describe("gstack-global-discover", () => {
       mkdirSync(codexDir, { recursive: true });
     });
 
+    describe("copilot session discovery", () => {
+      let tmpDir: string;
+      let sessionStateDir: string;
+
+      beforeEach(() => {
+        tmpDir = mkdtempSync(join(tmpdir(), "gstack-copilot-test-"));
+        sessionStateDir = join(tmpDir, "copilot-home", "session-state");
+        mkdirSync(sessionStateDir, { recursive: true });
+      });
+
+      afterEach(() => {
+        rmSync(tmpDir, { recursive: true, force: true });
+      });
+
+      test("discovers copilot sessions with cwd in nested session metadata", () => {
+        const repoDir = join(tmpDir, "fake-repo");
+        mkdirSync(repoDir);
+        spawnSync("git", ["init"], { cwd: repoDir, stdio: "pipe" });
+        spawnSync("git", ["commit", "--allow-empty", "-m", "init"], {
+          cwd: repoDir,
+          stdio: "pipe",
+        });
+
+        const sessionDir = join(sessionStateDir, "session-1");
+        const stateDir = join(sessionDir, "state");
+        mkdirSync(stateDir, { recursive: true });
+        writeFileSync(
+          join(stateDir, "workspace.json"),
+          JSON.stringify({
+            sessionId: "session-1",
+            workspace: {
+              cwd: repoDir,
+            },
+          })
+        );
+
+        const result = spawnSync(
+          "bun",
+          ["run", scriptPath, "--since", "1h", "--format", "json"],
+          {
+            encoding: "utf-8",
+            timeout: 30000,
+            env: {
+              ...process.env,
+              COPILOT_SESSION_STATE_DIR: sessionStateDir,
+            },
+          }
+        );
+
+        expect(result.status).toBe(0);
+        const json = JSON.parse(result.stdout);
+        expect(json.tools.copilot.total_sessions).toBeGreaterThanOrEqual(1);
+      });
+    });
+
     afterEach(() => {
       rmSync(tmpDir, { recursive: true, force: true });
     });
@@ -308,6 +363,7 @@ describe("gstack-global-discover", () => {
         expect(Array.isArray(repo.paths)).toBe(true);
         expect(repo.paths.length).toBeGreaterThan(0);
         expect(repo.sessions).toHaveProperty("claude_code");
+        expect(repo.sessions).toHaveProperty("copilot");
         expect(repo.sessions).toHaveProperty("codex");
         expect(repo.sessions).toHaveProperty("gemini");
       }
@@ -324,6 +380,7 @@ describe("gstack-global-discover", () => {
       // Total sessions should equal sum across tools
       const toolTotal =
         json.tools.claude_code.total_sessions +
+        json.tools.copilot.total_sessions +
         json.tools.codex.total_sessions +
         json.tools.gemini.total_sessions;
       expect(json.total_sessions).toBe(toolTotal);
