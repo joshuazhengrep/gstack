@@ -104,6 +104,8 @@ export interface HostConfig {
   learningsMode?: 'full' | 'basic';
   /** Anti-prompt-injection boundary instruction for cross-model invocations. */
   boundaryInstruction?: string;
+  /** Default model overlay family for this host when --model is not provided. */
+  defaultModel?: string;
 
   /** Static files to copy alongside generated skills (e.g., { 'SOUL.md': 'openclaw/SOUL.md' }). */
   staticFiles?: Record<string, string>;

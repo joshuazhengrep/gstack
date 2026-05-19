@@ -2293,6 +2293,18 @@ describe('setup script validation', () => {
     expect(setupContent).toContain('link_copilot_skill_dirs');
   });
 
+  test('link_copilot_skill_dirs generates Copilot skill docs and syncs .agents discovery', () => {
+    const fnStart = setupContent.indexOf('link_copilot_skill_dirs()');
+    const fnEnd = setupContent.indexOf('}', setupContent.indexOf('linked[@]}', fnStart));
+    const fnBody = setupContent.slice(fnStart, fnEnd);
+    expect(fnBody).toContain('local generated_dir="$gstack_dir/.copilot/skills"');
+    expect(fnBody).toContain("bun run gen:skill-docs --host copilot --model gpt-5.4");
+    expect(fnBody).toContain("cp -f \"$generated_dir/gstack/SKILL.md\" \"$agents_dir/gstack/SKILL.md\"");
+    expect(fnBody).toContain("cp -f \"$skill_dir/SKILL.md\" \"$agents_target_dir/SKILL.md\"");
+    expect(fnBody).not.toContain("bun run gen:skill-docs --host codex");
+    expect(fnBody).not.toContain("sed -e 's|\\$HOME/.codex/skills/gstack|$HOME/.copilot/skills/gstack|g'");
+  });
+
   // T1: Sidecar skip guard — prevents .agents/skills/gstack from being linked as a skill
   test('link_codex_skill_dirs skips the gstack sidecar directory', () => {
     const fnStart = setupContent.indexOf('link_codex_skill_dirs()');

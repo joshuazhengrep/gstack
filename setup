@@ -68,29 +68,39 @@ _link_or_copy() {
 link_copilot_skill_dirs() {
   local gstack_dir="$1"
   local skills_dir="$2"
+  local generated_dir="$gstack_dir/.copilot/skills"
   local agents_dir="$gstack_dir/.agents/skills"
   local linked=()
 
-  if [ ! -d "$agents_dir" ]; then
-    echo "  Generating .agents/ skill docs..."
-    ( cd "$gstack_dir" && bun run gen:skill-docs --host codex )
-  fi
+  echo "  Generating .copilot/ skill docs..."
+  ( cd "$gstack_dir" && bun run gen:skill-docs --host copilot --model gpt-5.4 )
 
-  if [ ! -d "$agents_dir" ]; then
-    echo "  warning: .agents/skills/ generation failed — run 'bun run gen:skill-docs --host codex' manually" >&2
+  if [ ! -d "$generated_dir" ]; then
+    echo "  warning: .copilot/skills/ generation failed — run 'bun run gen:skill-docs --host copilot --model gpt-5.4' manually" >&2
     return 1
   fi
 
-  for skill_dir in "$agents_dir"/gstack*/; do
+  mkdir -p "$agents_dir"
+
+  # Copilot's project-local discovery scans .agents/skills/, not .copilot/skills/.
+  # Keep .agents in sync with Copilot-format output so /plan-eng-review and other
+  # interactive skills see the right tool names and runtime paths locally.
+  if [ -f "$generated_dir/gstack/SKILL.md" ]; then
+    mkdir -p "$agents_dir/gstack"
+    cp -f "$generated_dir/gstack/SKILL.md" "$agents_dir/gstack/SKILL.md"
+  fi
+
+  for skill_dir in "$generated_dir"/gstack*/; do
     [ -f "$skill_dir/SKILL.md" ] || continue
     skill_name="$(basename "$skill_dir")"
-    [ "$skill_name" = "gstack" ] && continue
-    target_dir="$skills_dir/$skill_name"
-    mkdir -p "$target_dir"
-    sed -e 's|\$HOME/.codex/skills/gstack|$HOME/.copilot/skills/gstack|g' \
-        -e "s|~/.codex/skills/gstack|~/.copilot/skills/gstack|g" \
-        -e "s|~/.claude/skills/gstack|~/.copilot/skills/gstack|g" \
-        "$skill_dir/SKILL.md" > "$target_dir/SKILL.md"
+    if [ "$skill_name" != "gstack" ]; then
+      target_dir="$skills_dir/$skill_name"
+      mkdir -p "$target_dir"
+      _link_or_copy "$skill_dir/SKILL.md" "$target_dir/SKILL.md"
+    fi
+    agents_target_dir="$agents_dir/$skill_name"
+    mkdir -p "$agents_target_dir"
+    cp -f "$skill_dir/SKILL.md" "$agents_target_dir/SKILL.md"
     linked+=("$skill_name")
   done
 
@@ -662,6 +672,7 @@ create_copilot_runtime_root() {
   local gstack_dir="$1"
   local copilot_gstack="$2"
   local agents_dir="$gstack_dir/.agents/skills"
+  local generated_dir="$gstack_dir/.copilot/skills"
 
   if [ -L "$copilot_gstack" ]; then
     rm -f "$copilot_gstack"
@@ -671,6 +682,14 @@ create_copilot_runtime_root() {
 
   mkdir -p "$copilot_gstack" "$copilot_gstack/browse" "$copilot_gstack/gstack-upgrade" "$copilot_gstack/review"
 
+  if [ -f "$generated_dir/gstack/SKILL.md" ]; then
+    _link_or_copy "$generated_dir/gstack/SKILL.md" "$copilot_gstack/SKILL.md"
+  elif [ -f "$gstack_dir/SKILL.md" ]; then
+    sed -e "s|~/.claude/skills/gstack|~/.copilot/skills/gstack|g" \
+        -e "s|\.claude/skills/gstack|.copilot/skills/gstack|g" \
+        -e "s|\.claude/skills|.copilot/skills|g" \
+        "$gstack_dir/SKILL.md" > "$copilot_gstack/SKILL.md"
+  fi
   if [ -d "$gstack_dir/bin" ]; then
     _link_or_copy "$gstack_dir/bin" "$copilot_gstack/bin"
   fi
@@ -680,7 +699,9 @@ create_copilot_runtime_root() {
   if [ -d "$gstack_dir/browse/bin" ]; then
     _link_or_copy "$gstack_dir/browse/bin" "$copilot_gstack/browse/bin"
   fi
-  if [ -f "$agents_dir/gstack-upgrade/SKILL.md" ]; then
+  if [ -f "$generated_dir/gstack-upgrade/SKILL.md" ]; then
+    _link_or_copy "$generated_dir/gstack-upgrade/SKILL.md" "$copilot_gstack/gstack-upgrade/SKILL.md"
+  elif [ -f "$agents_dir/gstack-upgrade/SKILL.md" ]; then
     _link_or_copy "$agents_dir/gstack-upgrade/SKILL.md" "$copilot_gstack/gstack-upgrade/SKILL.md"
   fi
   for f in checklist.md design-checklist.md greptile-triage.md TODOS-format.md; do
@@ -692,10 +713,6 @@ create_copilot_runtime_root() {
     _link_or_copy "$gstack_dir/ETHOS.md" "$copilot_gstack/ETHOS.md"
   fi
 
-  sed -e "s|~/.claude/skills/gstack|~/.copilot/skills/gstack|g" \
-      -e "s|\.claude/skills/gstack|.copilot/skills/gstack|g" \
-      -e "s|\.claude/skills|.copilot/skills|g" \
-      "$gstack_dir/SKILL.md" > "$copilot_gstack/SKILL.md"
 }
 
 # ─── Helper: create a minimal ~/.codex/skills/gstack runtime root ───────────
@@ -1028,11 +1045,11 @@ if [ "$INSTALL_CODEX" -eq 1 ]; then
   log "  codex skills: $CODEX_SKILLS"
 fi
 
-# 5b. Install for Copilot CLI (copy from .agents/skills, rewrite paths)
+# 5b. Install for Copilot CLI (generate Copilot skills, sync .agents discovery)
 if [ "$INSTALL_COPILOT" -eq 1 ]; then
   mkdir -p "$COPILOT_SKILLS"
-  create_copilot_runtime_root "$SOURCE_GSTACK_DIR" "$COPILOT_GSTACK"
   link_copilot_skill_dirs "$SOURCE_GSTACK_DIR" "$COPILOT_SKILLS"
+  create_copilot_runtime_root "$SOURCE_GSTACK_DIR" "$COPILOT_GSTACK"
 
   log "gstack ready (copilot)."
   log "  browse: $BROWSE_BIN"
