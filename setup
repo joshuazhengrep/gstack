@@ -673,6 +673,7 @@ create_copilot_runtime_root() {
   local copilot_gstack="$2"
   local agents_dir="$gstack_dir/.agents/skills"
   local generated_dir="$gstack_dir/.copilot/skills"
+  local skill_dir skill_name short_name target_dir
 
   if [ -L "$copilot_gstack" ]; then
     rm -f "$copilot_gstack"
@@ -708,6 +709,14 @@ create_copilot_runtime_root() {
     if [ -f "$gstack_dir/review/$f" ]; then
       _link_or_copy "$gstack_dir/review/$f" "$copilot_gstack/review/$f"
     fi
+  done
+  for skill_dir in "$generated_dir"/gstack-*/; do
+    [ -f "$skill_dir/SKILL.md" ] || continue
+    skill_name="$(basename "$skill_dir")"
+    short_name="${skill_name#gstack-}"
+    target_dir="$copilot_gstack/$short_name"
+    mkdir -p "$target_dir"
+    _link_or_copy "$skill_dir/SKILL.md" "$target_dir/SKILL.md"
   done
   if [ -f "$gstack_dir/ETHOS.md" ]; then
     _link_or_copy "$gstack_dir/ETHOS.md" "$copilot_gstack/ETHOS.md"

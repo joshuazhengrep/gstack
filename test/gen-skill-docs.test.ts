@@ -2305,6 +2305,16 @@ describe('setup script validation', () => {
     expect(fnBody).not.toContain("sed -e 's|\\$HOME/.codex/skills/gstack|$HOME/.copilot/skills/gstack|g'");
   });
 
+  test('create_copilot_runtime_root exposes nested skill paths for cross-skill reads', () => {
+    const fnStart = setupContent.indexOf('create_copilot_runtime_root()');
+    const fnEnd = setupContent.indexOf('}', setupContent.indexOf('if [ -f "$gstack_dir/ETHOS.md" ]', fnStart));
+    const fnBody = setupContent.slice(fnStart, fnEnd);
+    expect(fnBody).toContain('for skill_dir in "$generated_dir"/gstack-*/; do');
+    expect(fnBody).toContain('short_name="${skill_name#gstack-}"');
+    expect(fnBody).toContain('target_dir="$copilot_gstack/$short_name"');
+    expect(fnBody).toContain('_link_or_copy "$skill_dir/SKILL.md" "$target_dir/SKILL.md"');
+  });
+
   // T1: Sidecar skip guard — prevents .agents/skills/gstack from being linked as a skill
   test('link_codex_skill_dirs skips the gstack sidecar directory', () => {
     const fnStart = setupContent.indexOf('link_codex_skill_dirs()');
